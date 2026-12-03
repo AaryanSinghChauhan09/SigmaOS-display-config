@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-display-config: display config component model.
 //!
 //! Real implementation: configs, events, validation, deterministic storage.
