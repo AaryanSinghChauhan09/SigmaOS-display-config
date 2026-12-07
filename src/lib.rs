@@ -4,6 +4,8 @@
 //! Real implementation: configs, events, validation, deterministic storage.
 //! Replaces the placeholder stub.
 
+pub mod displays;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
