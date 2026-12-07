@@ -66,9 +66,7 @@ fn main() -> ExitCode {
             };
             let pos = opt_value(&args, "--pos").and_then(|p| {
                 let mut it = p.split(',');
-                match (it.next()?.parse().ok()?, it.next()?.parse().ok()?) {
-                    (x, y) => Some((x, y)),
-                }
+                Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
             });
             let scale = opt_value(&args, "--scale").and_then(|s| s.parse().ok());
             match set_mode(output, mode, pos, scale) {
