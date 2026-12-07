@@ -23,20 +23,17 @@ pub struct DisplayOutput {
 }
 
 fn backend() -> Option<&'static str> {
-    for (name, bin) in [("wlr-randr", "wlr-randr"), ("xrandr", "xrandr")] {
-        if Command::new(bin)
-            .arg("--help")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success() || true) // exists even if --help unsupported
-            .unwrap_or(false)
-            && command_on_path(bin)
-        {
-            return Some(name);
-        }
+    // Explicit override wins.
+    if let Ok(b) = std::env::var("SIGMAOS_DISPLAY_BACKEND") {
+        return match b.as_str() {
+            "wlr-randr" => Some("wlr-randr"),
+            "xrandr" => Some("xrandr"),
+            _ => None,
+        };
     }
-    None
+    ["wlr-randr", "xrandr"]
+        .into_iter()
+        .find(|name| command_on_path(name))
 }
 
 fn command_on_path(cmd: &str) -> bool {
@@ -156,39 +153,53 @@ pub fn list_outputs() -> Result<Vec<DisplayOutput>, String> {
     }
 }
 
-/// Parse `xrandr --listmonitors`/`--query` style output.
+/// Parse `xrandr` output.
+///
+/// Output header lines start at column 0:
+/// `eDP-1 connected primary 1920x1080+0+0 (normal left inverted ...) 344mm x 194mm`
+/// Mode lines are indented: `   1920x1080     60.02*+`
+/// (`*` marks the current mode, `+` preferred).
 fn list_outputs_xrandr() -> Result<Vec<DisplayOutput>, String> {
-    // `xrandr` verbose output: `HDMI-1 connected 1920x1080+0+0 ...`
     let text = run("xrandr", &[])?;
-    let mut outputs = Vec::new();
+    let mut outputs: Vec<DisplayOutput> = Vec::new();
     for line in text.lines() {
+        if line.starts_with(' ') || line.starts_with('\t') {
+            // Indented mode line for the current output.
+            let Some(cur) = outputs.last_mut() else {
+                continue;
+            };
+            let mut toks = line.split_whitespace();
+            let Some(res) = toks.next() else { continue };
+            if !res.contains('x') {
+                continue;
+            }
+            let mode = res.to_string();
+            let flags = toks.next().unwrap_or("");
+            if flags.contains('*') {
+                cur.current_mode = Some(mode.clone());
+            }
+            cur.modes.push(mode);
+            continue;
+        }
         let mut parts = line.split_whitespace();
         let Some(name) = parts.next() else { continue };
         if !name.contains('-') {
-            continue; // skip header lines like "Screen 0:"
+            continue; // "Screen 0:" header etc.
         }
         let conn = parts.next().unwrap_or("");
         let enabled = conn == "connected";
-        // Find `WxH+X+Y` mode token.
+        // Geometry token `WxH+X+Y` on the header line.
         let mut mode = None;
         let mut pos = None;
-        let mut modes = Vec::new();
         for tok in parts {
             if let Some((wh, rest)) = tok.split_once('+') {
-                let _ = rest;
                 if wh.contains('x') {
                     mode = Some(wh.to_string());
+                    let mut rc = rest.split('+');
+                    if let (Some(x), Some(y)) = (rc.next(), rc.next()) {
+                        pos = Some((x.parse().unwrap_or(0), y.parse().unwrap_or(0)));
+                    }
                 }
-            }
-            if tok.contains('x') && tok.split('+').count() == 3 {
-                let mut it = tok.split(['x', '+']);
-                let _ = (it.next(), it.next());
-                if let (Some(x), Some(y)) = (it.next(), it.next()) {
-                    pos = Some((x.parse().unwrap_or(0), y.parse().unwrap_or(0)));
-                }
-            }
-            if tok.contains('x') && !tok.contains('+') {
-                modes.push(tok.to_string());
             }
         }
         outputs.push(DisplayOutput {
@@ -201,7 +212,7 @@ fn list_outputs_xrandr() -> Result<Vec<DisplayOutput>, String> {
             position: pos,
             scale: None,
             enabled,
-            modes,
+            modes: Vec::new(),
         });
     }
     Ok(outputs)

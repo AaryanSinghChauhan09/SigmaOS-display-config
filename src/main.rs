@@ -1,20 +1,16 @@
-//! SigmaOS-display-config — CLI over the persistent config store.
+//! SigmaOS-display-config — display configuration CLI.
 //!
 //! Commands:
-//!   config add <id> <name> [kind] [detail]
-//!   config list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   list                    List connected outputs, modes, geometry
+//!   mode OUTPUT WxH [--pos X,Y] [--scale F]
+//!   on OUTPUT | off OUTPUT  Enable/disable an output
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_DISPLAY_CONFIG_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/display-config.db`.
+//! Backends: wlr-randr (preferred) or xrandr, auto-detected.
+//! Env: SIGMAOS_DISPLAY_BACKEND=wlr-randr|xrandr to force.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use display_config::{Config, DisplayConfig, Event};
+use display_config::{list_outputs, set_enabled, set_mode};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-display-config: {msg}");
@@ -23,142 +19,83 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: sigmaos-display-config [--store PATH] <command>\n\
+        "usage: sigmaos-display-config <command>\n\
          \n\
          commands:\n\
-         \x20 config add <id> <name> [kind] [detail]\n\
-         \x20 config list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
+         \x20 list\n\
+         \x20 mode OUTPUT WxH [--pos X,Y] [--scale F]\n\
+         \x20 on OUTPUT\n\
+         \x20 off OUTPUT"
     );
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_DISPLAY_CONFIG_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/display-config.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/display-config.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("display-config.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn opt_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match DisplayConfig::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "config" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_config(Config {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match args[0].as_str() {
+        "list" => match list_outputs() {
+            Ok(outputs) => {
+                for o in outputs {
+                    println!(
+                        "{}\t{}\t{}\tpos={:?}\tscale={:?}\tmodes={}",
+                        o.name,
+                        if o.enabled { "on" } else { "off" },
+                        o.current_mode.as_deref().unwrap_or("-"),
+                        o.position,
+                        o.scale,
+                        o.modes.len()
+                    );
                 }
+                ExitCode::SUCCESS
             }
-            Some("list") => {
-                for it in store.configs() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
+            Err(e) => fail(e),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        "mode" => {
+            let (Some(output), Some(mode)) = (args.get(1), args.get(2)) else {
+                usage()
+            };
+            let pos = opt_value(&args, "--pos").and_then(|p| {
+                let mut it = p.split(',');
+                match (it.next()?.parse().ok()?, it.next()?.parse().ok()?) {
+                    (x, y) => Some((x, y)),
                 }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
+            });
+            let scale = opt_value(&args, "--scale").and_then(|s| s.parse().ok());
+            match set_mode(output, mode, pos, scale) {
+                Ok(()) => {
+                    println!("{output}: mode {mode} applied");
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("configs: {}", store.config_count());
-            println!("events: {}", store.event_count());
+        }
+        "on" | "off" => {
+            let Some(output) = args.get(1) else { usage() };
+            match set_enabled(output, args[0] == "on") {
+                Ok(()) => {
+                    println!(
+                        "{output}: {}",
+                        if args[0] == "on" {
+                            "enabled"
+                        } else {
+                            "disabled"
+                        }
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
