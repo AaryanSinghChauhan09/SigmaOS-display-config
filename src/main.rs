@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-display-config — display configuration CLI.
 //!
 //! Commands:
