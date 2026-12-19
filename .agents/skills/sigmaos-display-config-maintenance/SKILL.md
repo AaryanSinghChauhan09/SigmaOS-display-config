@@ -1,6 +1,6 @@
 ---
 name: sigmaos-display-config-maintenance
-description: Maintain SigmaOS-display-config (system): display config
+description: "Maintain SigmaOS-display-config (system): display config"
 ---
 
 # SigmaOS-display-config Maintenance & Parity Skill
