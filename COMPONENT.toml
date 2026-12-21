@@ -3,7 +3,7 @@ name = "SigmaOS-display-config"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "SigmaOS-display-config — Desktop component for SigmaOS."
+description = "real display configuration backend"
 upstream = []
 
 [contract]
