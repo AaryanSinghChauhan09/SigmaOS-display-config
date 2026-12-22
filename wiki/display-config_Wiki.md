@@ -4,7 +4,7 @@ display config
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-display-config`
 - **Maturity:** Implemented
 - **Language:** rust
 
