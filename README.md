@@ -1,6 +1,6 @@
 # SigmaOS-display-config
 
-- **Description:** SigmaOS-display-config — Desktop component for SigmaOS.
+- **Description:** real display configuration backend
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 3 source file(s), ~425 non-empty LOC
 - **Tests:** `tests/` present

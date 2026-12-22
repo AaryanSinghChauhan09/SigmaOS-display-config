@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** display config
+- **Description:** real display configuration backend
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-display-config` · Version `0.1.0` · Kind `desktop` · Category `Desktop`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
